@@ -29,7 +29,7 @@ Caffeinator is a small AI Discord bot written in Go with [discordgo](https://git
 - **Reminders and events.** Natural language reminders, joinable events, and recurring schedules. [Details](docs/reminders.md)
 - **Memory.** Learns durable facts and stores them as editable markdown. [Details](docs/memory.md)
 - **Meme memory.** Scrapes top programming memes, understands the images, and shares relevant ones in chat. [Details](docs/memes.md)
-- **Server management.** Creates channels and roles after a plan and explicit confirmation. Off by default. [Details](docs/management.md)
+- **Server management.** Creates channels and roles after a plan and explicit confirmation. A small router keeps management context out of normal chat. Off by default. [Details](docs/management.md)
 
 ## Small by design
 

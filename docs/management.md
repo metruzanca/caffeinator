@@ -20,6 +20,17 @@ The user who asks must also have the matching permission:
 
 Administrators and the server owner have both. A user without the permission never gets the matching tool.
 
+## Routing
+
+A small router decides whether a message is a server change request. Only management messages receive the tool schemas, permission context, and channel and role lists.
+
+- The router runs only when `MANAGEMENT_ENABLED=true`.
+- It uses `OPENROUTER_MODEL` with a 5 second timeout and JSON output.
+- A reply to a plan message bypasses the router.
+- If the router fails or is unsure, the message uses normal chat.
+
+Normal chat does not receive the full server structure list. If the router misses a change request, phrase it directly, for example `create a channel called standup`.
+
 ## Examples
 
 ```text

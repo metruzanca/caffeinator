@@ -44,6 +44,17 @@ Chat needs `OPENROUTER_API_KEY`. The bot refuses to start without it.
 - Only the current and replied-to message images are sent, not the whole channel history.
 - Disable it with `VISION_ENABLED=false`.
 
+## Routing
+
+Before replying, a small router classifies the final message as `chat` or `management`.
+
+- `chat`: the normal prompt, memory, and recent channel context. No management tools, permission block, or server structure list.
+- `management`: the management prompt, permission context, resource lists, and plan flow.
+
+The router runs when `MANAGEMENT_ENABLED=true`. It uses `OPENROUTER_MODEL` with a 5 second timeout and JSON output. A reply to a pending plan bypasses the router. If the router fails or returns an unknown route, the message uses the chat path.
+
+Normal chat does not receive the full channel or role list. If you ask about server structure without requesting a change, the bot may not have that list. Phrase the request as a change to see resolved targets.
+
 ## Server management
 
 When `MANAGEMENT_ENABLED=true` and the user has the required permissions, the model can propose channel and role changes. Chat never applies a change directly. It posts a plan with `Proceed` and `Cancel` buttons, and only the user who asked can confirm it. See [server management](management.md).

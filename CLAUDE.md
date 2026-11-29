@@ -22,6 +22,7 @@
 - Bot lifecycle: `internal/server/bot.go`
 - Discord chat adapter: `internal/server/chat.go`
 - Server management: `internal/server/management.go`, `internal/server/permissions.go`, `internal/server/proposals.go`
+- Chat versus management router: `agent/router.go`
 - Agent prompt pipeline: `agent/agent.go`
 - Function tools: `agent/tools.go`
 - Memory store and extraction: `agent/memory.go` and `agent/extractor.go`
@@ -332,9 +333,15 @@ Rules:
 
 ## Server Management
 
-Location: `internal/server/management.go`, `internal/server/permissions.go`, `internal/server/proposals.go`
+Location: `internal/server/management.go`, `internal/server/permissions.go`, `internal/server/proposals.go`, `agent/router.go`
 
 - Off by default with `MANAGEMENT_ENABLED=false`.
+- A router runs on every invoked message when management is enabled. It returns `chat` or `management`.
+- The router uses `OPENROUTER_MODEL`, a 5 second timeout, JSON output, temperature 0, 64 max tokens, and the final cleaned message only.
+- Plan revisions bypass the router.
+- If the router fails, returns invalid JSON, or returns an unknown route, use `chat`.
+- The chat path must never receive tool schemas, `ToolContext`, or server structure lists. Build the management context only after the router chooses `management`.
+- The router lives in `agent/` and must stay free of Discord types and project logging.
 - Supported actions: `create_channel` and `create_role`. Do not add role permission editing without a guard that limits granted bits to the caller's own permissions.
 - Resolve guild-level permissions before the model call. Prefer the state cache and fall back to REST. Fail closed.
 - Add a trusted `ToolContext` block with the invoker ID, the caller's permission bits, the bot's permission bits, and existing categories.

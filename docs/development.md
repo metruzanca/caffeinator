@@ -12,6 +12,7 @@
 │   ├── memestore.go           # Meme memory, relevance, reactions, retirement
 │   ├── extractor.go           # Fact extraction
 │   ├── tools.go               # Function tool types and wire format
+│   ├── router.go              # Chat versus management routing
 │   └── message.go             # User, turn, attachment, and image types
 ├── docs/                      # Feature and configuration docs
 ├── internal/
