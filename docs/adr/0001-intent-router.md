@@ -19,7 +19,7 @@ Add a small router in `agent/`. On every invoked message when management is enab
 - Only the management route builds the permission context, resource lists, and tools.
 - The chat route keeps the normal prompt, memory, memes, and recent channel context.
 - Plan revisions bypass the router.
-- The router uses the same `OPENROUTER_MODEL`, a 5 second timeout, JSON output, temperature 0, and 64 max tokens.
+- The router uses the same `OPENROUTER_MODEL`, a 5 second timeout, JSON output, temperature 0, and 256 max tokens.
 - It sees the final message only. It does not see memory, tools, or server structure.
 - Any router failure, invalid JSON, or unknown route falls back to chat.
 - There is no escape hatch command. A misroute requires rephrasing.

@@ -261,7 +261,7 @@ func newChatFromConfig(session *discordgo.Session, memeRuntime *memesRuntime) *C
 			AppURL:         config.AppURL(),
 			Model:          model,
 			BaseURL:        baseURL,
-			MaxTokens:      64,
+			MaxTokens:      256,
 			Temperature:    &temperature,
 			ResponseFormat: &agent.ResponseFormat{Type: "json_object"},
 		}

@@ -337,7 +337,7 @@ Location: `internal/server/management.go`, `internal/server/permissions.go`, `in
 
 - Off by default with `MANAGEMENT_ENABLED=false`.
 - A router runs on every invoked message when management is enabled. It returns `chat` or `management`.
-- The router uses `OPENROUTER_MODEL`, a 5 second timeout, JSON output, temperature 0, 64 max tokens, and the final cleaned message only.
+- The router uses `OPENROUTER_MODEL`, a 5 second timeout, JSON output, temperature 0, 256 max tokens, and the final cleaned message only.
 - Plan revisions bypass the router.
 - If the router fails, returns invalid JSON, or returns an unknown route, use `chat`.
 - The chat path must never receive tool schemas, `ToolContext`, or server structure lists. Build the management context only after the router chooses `management`.
