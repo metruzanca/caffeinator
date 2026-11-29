@@ -13,6 +13,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type fakeRouteCompleter struct {
+	response string
+	err      error
+	calls    int
+}
+
+func (f *fakeRouteCompleter) Chat(ctx context.Context, messages []agent.Message) (string, agent.Usage, error) {
+	return f.ChatWithSystem(ctx, "", messages)
+}
+
+func (f *fakeRouteCompleter) ChatWithSystem(ctx context.Context, systemPrompt string, messages []agent.Message) (string, agent.Usage, error) {
+	f.calls++
+	if f.err != nil {
+		return "", agent.Usage{}, f.err
+	}
+	return f.response, agent.Usage{PromptTokens: 7, CompletionTokens: 2}, nil
+}
+
+func managementRouter() *agent.Router {
+	return agent.NewRouter(&fakeRouteCompleter{response: `{"route":"management"}`}, time.Second, 4)
+}
+
+func chatRouter() *agent.Router {
+	return agent.NewRouter(&fakeRouteCompleter{response: `{"route":"chat"}`}, time.Second, 4)
+}
+
 type fakeManagementSession struct {
 	guild      *discordgo.Guild
 	members    map[string]*discordgo.Member
@@ -349,7 +375,7 @@ func TestMentionSendsProposalForManager(t *testing.T) {
 			Arguments: `{"name":"general","category":"Projects"}`,
 		}},
 	}
-	chat := newChat(session, ai, ChatConfig{ManagementEnabled: true, ContextMessages: 10})
+	chat := newChat(session, ai, ChatConfig{ManagementEnabled: true, ContextMessages: 10, Router: managementRouter()})
 
 	chat.handle(testMessage("1", "channel", "guild", "alice", "<@bot> create a channel called general under Projects"), "bot", false)
 
@@ -374,7 +400,7 @@ func TestMentionWithoutPermissionGetsNoTools(t *testing.T) {
 		fakeManagementSession: testManagementSession(),
 	}
 	ai := &fakeAgent{response: "You need Manage Channels for that."}
-	chat := newChat(session, ai, ChatConfig{ManagementEnabled: true, ContextMessages: 10})
+	chat := newChat(session, ai, ChatConfig{ManagementEnabled: true, ContextMessages: 10, Router: managementRouter()})
 
 	chat.handle(testMessage("1", "channel", "guild", "carol", "<@bot> create a channel called general"), "bot", false)
 
@@ -402,7 +428,7 @@ func TestAskReturnsProposal(t *testing.T) {
 			Arguments: `{"name":"Moderator","color":"#5865F2"}`,
 		}},
 	}
-	chat := newChat(session, ai, ChatConfig{ManagementEnabled: true, ContextMessages: 10})
+	chat := newChat(session, ai, ChatConfig{ManagementEnabled: true, ContextMessages: 10, Router: managementRouter()})
 
 	reply, err := chat.Ask(context.Background(), commands.ChatRequest{
 		GuildID:     "guild",
@@ -459,4 +485,138 @@ func TestProposalActorError(t *testing.T) {
 		Member:    &discordgo.Member{User: &discordgo.User{ID: "alice"}},
 	}}
 	require.Contains(t, proposalActorError(wrongChannel, proposal), "different channel")
+}
+
+func TestChatRouteSkipsManagementContext(t *testing.T) {
+	routerClient := &fakeRouteCompleter{response: `{"route":"chat"}`}
+	session := &fakeManagementChat{
+		fakeChatSession:       &fakeChatSession{sentCh: make(chan *discordgo.MessageSend, 1)},
+		fakeManagementSession: testManagementSession(),
+	}
+	ai := &fakeAgent{response: "Just chatting."}
+	chat := newChat(session, ai, ChatConfig{
+		ManagementEnabled: true,
+		ContextMessages:   10,
+		Router:            agent.NewRouter(routerClient, time.Second, 4),
+	})
+
+	chat.handle(testMessage("1", "channel", "guild", "alice", "<@bot> create a channel called general"), "bot", false)
+
+	select {
+	case sent := <-session.fakeChatSession.sentCh:
+		require.Empty(t, sent.Embeds)
+	case <-time.After(2 * time.Second):
+		t.Fatal("response was not sent")
+	}
+
+	require.Equal(t, 1, routerClient.calls)
+	require.Len(t, ai.got, 1)
+	require.Empty(t, ai.got[0].Tools)
+	require.Empty(t, ai.got[0].ToolContext)
+}
+
+func TestRouterFailureUsesChatPath(t *testing.T) {
+	routerClient := &fakeRouteCompleter{err: errors.New("provider down")}
+	session := &fakeManagementChat{
+		fakeChatSession:       &fakeChatSession{sentCh: make(chan *discordgo.MessageSend, 1)},
+		fakeManagementSession: testManagementSession(),
+	}
+	ai := &fakeAgent{response: "Try again."}
+	chat := newChat(session, ai, ChatConfig{
+		ManagementEnabled: true,
+		ContextMessages:   10,
+		Router:            agent.NewRouter(routerClient, time.Second, 4),
+	})
+
+	chat.handle(testMessage("1", "channel", "guild", "alice", "<@bot> create a channel called general"), "bot", false)
+
+	select {
+	case <-session.fakeChatSession.sentCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("response was not sent")
+	}
+
+	require.Len(t, ai.got, 1)
+	require.Empty(t, ai.got[0].Tools)
+	require.Empty(t, ai.got[0].ToolContext)
+}
+
+func TestManagementDisabledSkipsRouter(t *testing.T) {
+	routerClient := &fakeRouteCompleter{response: `{"route":"management"}`}
+	session := &fakeManagementChat{
+		fakeChatSession:       &fakeChatSession{sentCh: make(chan *discordgo.MessageSend, 1)},
+		fakeManagementSession: testManagementSession(),
+	}
+	ai := &fakeAgent{response: "ok"}
+	chat := newChat(session, ai, ChatConfig{
+		ContextMessages: 10,
+		Router:          agent.NewRouter(routerClient, time.Second, 4),
+	})
+
+	chat.handle(testMessage("1", "channel", "guild", "alice", "<@bot> create a channel called general"), "bot", false)
+
+	select {
+	case <-session.fakeChatSession.sentCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("response was not sent")
+	}
+
+	require.Equal(t, 0, routerClient.calls)
+	require.Len(t, ai.got, 1)
+	require.Empty(t, ai.got[0].Tools)
+}
+
+func TestPlanReplyBypassesRouter(t *testing.T) {
+	routerClient := &fakeRouteCompleter{response: `{"route":"chat"}`}
+	session := &fakeManagementChat{
+		fakeChatSession:       &fakeChatSession{sentCh: make(chan *discordgo.MessageSend, 1)},
+		fakeManagementSession: testManagementSession(),
+	}
+	ai := &fakeAgent{
+		proposed: []agent.ToolCall{{
+			ID:        "1",
+			Name:      "create_role",
+			Arguments: `{"name":"AIC","color":"#0000FF"}`,
+		}},
+	}
+	chat := newChat(session, ai, ChatConfig{
+		ManagementEnabled: true,
+		ContextMessages:   10,
+		Router:            agent.NewRouter(routerClient, time.Second, 4),
+	})
+
+	proposal := chat.proposals.add(&pendingProposal{
+		GuildID:   "guild",
+		ChannelID: "channel",
+		UserID:    "alice",
+		UserName:  "alice",
+		MessageID: "plan-1",
+		Actions:   []plannedAction{{Kind: "create_role", Name: "AIC", Summary: "Create role `AIC`"}},
+		Summary:   "Create role `AIC`",
+	})
+	require.NotNil(t, proposal)
+
+	reply := &discordgo.MessageCreate{Message: &discordgo.Message{
+		ID:        "2",
+		ChannelID: "channel",
+		GuildID:   "guild",
+		Author:    &discordgo.User{ID: "alice"},
+		Content:   "make it blue",
+		ReferencedMessage: &discordgo.Message{
+			ID:     "plan-1",
+			Author: &discordgo.User{ID: "bot"},
+		},
+	}}
+	chat.handle(reply, "bot", false)
+
+	select {
+	case sent := <-session.fakeChatSession.sentCh:
+		require.Len(t, sent.Embeds, 1)
+	case <-time.After(2 * time.Second):
+		t.Fatal("revised proposal was not sent")
+	}
+
+	require.Equal(t, 0, routerClient.calls)
+	require.Len(t, ai.got, 1)
+	require.Contains(t, ai.got[0].ToolContext, "previous pending plan")
 }

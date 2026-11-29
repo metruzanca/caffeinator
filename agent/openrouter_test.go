@@ -378,3 +378,29 @@ func TestChatRequiresAPIKey(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "API key")
 }
+
+func TestChatSendsTemperature(t *testing.T) {
+	var got chatRequest
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("cannot decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer server.Close()
+
+	temperature := 0.0
+	client := &ChatClient{
+		APIKey:      "test-key",
+		Model:       "model",
+		BaseURL:     server.URL,
+		Temperature: &temperature,
+	}
+
+	_, _, err := client.Chat(context.Background(), []Message{{Role: "user", Content: "hello"}})
+	require.NoError(t, err)
+	require.NotNil(t, got.Temperature)
+	require.Equal(t, 0.0, *got.Temperature)
+}

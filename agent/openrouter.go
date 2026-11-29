@@ -163,6 +163,7 @@ type ChatClient struct {
 	Model               string
 	BaseURL             string
 	MaxTokens           int
+	Temperature         *float64
 	SystemPrompt        string
 	ResponseFormat      *ResponseFormat
 	WebSearch           bool
@@ -176,6 +177,7 @@ type chatRequest struct {
 	Model          string          `json:"model"`
 	Messages       []Message       `json:"messages"`
 	MaxTokens      int             `json:"max_tokens,omitempty"`
+	Temperature    *float64        `json:"temperature,omitempty"`
 	ResponseFormat *ResponseFormat `json:"response_format,omitempty"`
 	Tools          []Tool          `json:"tools,omitempty"`
 	ToolChoice     string          `json:"tool_choice,omitempty"`
@@ -253,6 +255,7 @@ func (c *ChatClient) buildRequest(systemPrompt string, messages []Message, tools
 		Model:          c.Model,
 		Messages:       messages,
 		MaxTokens:      c.MaxTokens,
+		Temperature:    c.Temperature,
 		ResponseFormat: c.ResponseFormat,
 	}
 	if c.WebSearch {

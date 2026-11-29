@@ -55,6 +55,7 @@ func SetDefaults() {
 	viper.SetDefault("VISION_MAX_IMAGE_MB", 8)
 	viper.SetDefault("VISION_DETAIL", "auto")
 	viper.SetDefault("MANAGEMENT_ENABLED", false)
+	viper.SetDefault("ROUTER_TIMEOUT_SECONDS", 5)
 	viper.SetDefault("MEMES_ENABLED", true)
 	viper.SetDefault("MEMES_CRON", "0 15 * * 1,3,5")
 	viper.SetDefault("MEMES_TIMEZONE", "UTC")

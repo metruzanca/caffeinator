@@ -54,6 +54,7 @@ type ChatConfig struct {
 	VisionMaxImageMB     int
 	VisionDetail         string
 	ManagementEnabled    bool
+	Router               *agent.Router
 }
 
 // Chat handles messages that mention the bot or reply to it.
@@ -67,6 +68,7 @@ type Chat struct {
 	manage     managementSession
 	botSession *discordgo.Session
 	proposals  *proposalStore
+	router     *agent.Router
 }
 
 func newChat(session chatSession, ai chatAgent, cfg ChatConfig) *Chat {
@@ -108,6 +110,7 @@ func newChat(session chatSession, ai chatAgent, cfg ChatConfig) *Chat {
 		memory:    cfg.Memory,
 		limiter:   ratelimit.New(cfg.RateLimitCapacity, cfg.RateLimitWindow),
 		proposals: newProposalStore(proposalTTL, proposalMaxEntries),
+		router:    cfg.Router,
 	}
 	if manage, ok := session.(managementSession); ok {
 		chat.manage = manage
@@ -190,7 +193,20 @@ func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message
 	extractMemory := !c.cfg.PassiveMemory || (serverAdmin && wantsMemoryUpdate(prompt))
 	history := c.gatherContext(m, referenced, c.cfg.ContextMessages)
 	turns := toAgentTurns(history)
-	management := c.managementRequestFor(m.GuildID, m.Author.ID, botID, m.Member)
+
+	route := agent.RouteChat
+	if c.cfg.ManagementEnabled {
+		if revisionSummary != "" {
+			route = agent.RouteManagement
+		} else {
+			route = c.routeMessage(context.Background(), prompt, m.GuildID, m.ChannelID, m.Author.ID)
+		}
+	}
+	var management *managementRequest
+	if route == agent.RouteManagement {
+		management = c.managementRequestFor(m.GuildID, m.Author.ID, botID, m.Member)
+	}
+
 	req := agent.Request{
 		ID:          m.ID,
 		Self:        agent.User{ID: botID},
@@ -232,7 +248,7 @@ func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message
 		return
 	}
 
-	logResponse(m, started, response)
+	logResponse(m, started, response, route)
 
 	if len(response.ProposedCalls) > 0 {
 		if management == nil {
@@ -291,7 +307,16 @@ func (c *Chat) Ask(ctx context.Context, req commands.ChatRequest) (commands.Chat
 
 	history := c.gatherContext(message, nil, historyLength)
 	turns := toAgentTurns(history)
-	management := c.managementRequestFor(req.GuildID, req.UserID, req.BotID, nil)
+
+	route := agent.RouteChat
+	if c.cfg.ManagementEnabled {
+		route = c.routeMessage(ctx, text, req.GuildID, req.ChannelID, req.UserID)
+	}
+	var management *managementRequest
+	if route == agent.RouteManagement {
+		management = c.managementRequestFor(req.GuildID, req.UserID, req.BotID, nil)
+	}
+
 	areq := agent.Request{
 		Self:      agent.User{ID: req.BotID},
 		User:      author,
@@ -316,6 +341,7 @@ func (c *Chat) Ask(ctx context.Context, req commands.ChatRequest) (commands.Chat
 		"guild", req.GuildID,
 		"channel", req.ChannelID,
 		"user", req.UserID,
+		"route", route,
 		"duration", time.Since(started),
 		"prompt_tokens", response.Usage.PromptTokens,
 		"completion_tokens", response.Usage.CompletionTokens,
@@ -369,11 +395,46 @@ func (c *Chat) learn(turns []agent.Turn, user agent.User, includeServer bool) {
 	log.Info("memory updated", "facts", len(facts), "server", includeServer)
 }
 
-func logResponse(m *discordgo.MessageCreate, started time.Time, response agent.Response) {
+func (c *Chat) routeMessage(ctx context.Context, prompt, guildID, channelID, userID string) agent.Route {
+	if c == nil || c.router == nil {
+		log.Warn("management router is not configured, using chat path",
+			"guild", guildID,
+			"channel", channelID,
+			"user", userID,
+		)
+		return agent.RouteChat
+	}
+
+	started := time.Now()
+	route, usage, err := c.router.Route(ctx, prompt)
+	if err != nil {
+		log.Warn("chat router failed",
+			"err", err,
+			"guild", guildID,
+			"channel", channelID,
+			"user", userID,
+		)
+		return agent.RouteChat
+	}
+
+	log.Info("chat route",
+		"route", route,
+		"guild", guildID,
+		"channel", channelID,
+		"user", userID,
+		"duration", time.Since(started),
+		"prompt_tokens", usage.PromptTokens,
+		"completion_tokens", usage.CompletionTokens,
+	)
+	return route
+}
+
+func logResponse(m *discordgo.MessageCreate, started time.Time, response agent.Response, route agent.Route) {
 	log.Info("chat response",
 		"guild", m.GuildID,
 		"channel", m.ChannelID,
 		"user", m.Author.ID,
+		"route", route,
 		"duration", time.Since(started),
 		"messages", response.Stats.Messages,
 		"user_messages", response.Stats.UserMessages,

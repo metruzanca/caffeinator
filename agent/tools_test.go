@@ -220,3 +220,19 @@ func TestAskToolCallWithoutTextIsValid(t *testing.T) {
 	require.Empty(t, response.Text)
 	require.Len(t, response.ProposedCalls, 1)
 }
+
+func TestAskWithoutToolsAddsUnavailableInstruction(t *testing.T) {
+	client := &fakeToolCompleter{
+		message: Message{Role: "assistant", Content: "You need Manage Channels for that."},
+	}
+	a := New(Config{Client: client, SystemPrompt: "base prompt"})
+
+	_, err := a.Ask(context.Background(), Request{
+		User:        User{ID: "123", Name: "Alice"},
+		Prompt:      "create a channel called general",
+		ToolContext: "- User can create channels: no",
+	})
+	require.NoError(t, err)
+	require.Contains(t, client.gotSystem, "No server management tools are available")
+	require.Contains(t, client.gotSystem, "User can create channels: no")
+}
