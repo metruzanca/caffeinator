@@ -11,6 +11,7 @@
 │   ├── memory.go              # Markdown memory store
 │   ├── memestore.go           # Meme memory, relevance, reactions, retirement
 │   ├── extractor.go           # Fact extraction
+│   ├── tools.go               # Function tool types and wire format
 │   └── message.go             # User, turn, attachment, and image types
 ├── docs/                      # Feature and configuration docs
 ├── internal/
@@ -19,6 +20,9 @@
 │   ├── ratelimit/             # Shared token bucket limiter
 │   ├── reminders/             # Reminder store, parser, recurrence, scheduler
 │   ├── server/                # Discord adapter and bot lifecycle
+│   │   ├── management.go      # Management tools, validation, execution
+│   │   ├── permissions.go     # Guild permission resolution
+│   │   ├── proposals.go       # Plan embeds, buttons, and confirmation
 │   │   └── commands/          # Slash commands
 │   ├── util/                  # Small helpers
 │   └── version/               # Build metadata
@@ -36,7 +40,7 @@ go test ./...
 go vet ./...
 ```
 
-The suite covers agent prompt assembly, mention detection, `/ask`, memory storage and extraction, meme scraping and retrieval, image generation request and response handling, reminders and recurrence, response chunking, rate limiting, and the OpenRouter clients. Tests use `httptest` and never call live APIs.
+The suite covers agent prompt assembly, mention detection, `/ask`, memory storage and extraction, meme scraping and retrieval, image generation request and response handling, reminders and recurrence, response chunking, rate limiting, server management permissions and plans, and the OpenRouter clients. Tests use `httptest` and never call live APIs.
 
 `agent/` is the AI engine and must stay free of Discord types. `internal/server/` wires it to discordgo.
 

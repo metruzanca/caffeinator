@@ -44,6 +44,10 @@ Chat needs `OPENROUTER_API_KEY`. The bot refuses to start without it.
 - Only the current and replied-to message images are sent, not the whole channel history.
 - Disable it with `VISION_ENABLED=false`.
 
+## Server management
+
+When `MANAGEMENT_ENABLED=true` and the user has the required permissions, the model can propose channel and role changes. Chat never applies a change directly. It posts a plan with `Proceed` and `Cancel` buttons, and only the user who asked can confirm it. See [server management](management.md).
+
 ## Limits
 
 - Other bots and the bot's own messages are ignored.

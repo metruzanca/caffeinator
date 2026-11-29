@@ -21,7 +21,9 @@
 - Command registration: `internal/server/commands/commands.go`
 - Bot lifecycle: `internal/server/bot.go`
 - Discord chat adapter: `internal/server/chat.go`
+- Server management: `internal/server/management.go`, `internal/server/permissions.go`, `internal/server/proposals.go`
 - Agent prompt pipeline: `agent/agent.go`
+- Function tools: `agent/tools.go`
 - Memory store and extraction: `agent/memory.go` and `agent/extractor.go`
 - Meme memory: `agent/memestore.go` and `internal/memes/`
 - Reminder store, parser, scheduler: `internal/reminders/`
@@ -56,6 +58,7 @@ Features:
 4. `/imagine` generates images through OpenRouter, with an optional reference image.
 5. Reminders and events are created from natural language, stored as JSON, and fired by a scheduler.
 6. Meme memory scrapes top subreddit posts, understands the images, and shares relevant memes in chat.
+7. Server management proposes channel and role changes from chat and applies them only after the invoker confirms a plan.
 
 `main.go` starts the bot and handles shutdown. `internal/server.NewBot` creates the Discord session and sets the required intents. `Bot.Start` connects, registers the chat handler, installs slash commands, and handles newly joined servers.
 
@@ -327,6 +330,27 @@ Rules:
 
 ---
 
+## Server Management
+
+Location: `internal/server/management.go`, `internal/server/permissions.go`, `internal/server/proposals.go`
+
+- Off by default with `MANAGEMENT_ENABLED=false`.
+- Supported actions: `create_channel` and `create_role`. Do not add role permission editing without a guard that limits granted bits to the caller's own permissions.
+- Resolve guild-level permissions before the model call. Prefer the state cache and fall back to REST. Fail closed.
+- Add a trusted `ToolContext` block with the invoker ID, the caller's permission bits, the bot's permission bits, and existing categories.
+- Only include a tool when both the caller and the bot can perform the action.
+- The model only proposes tool calls. It never executes them.
+- Validate and normalize the proposed calls. Store the normalized actions in memory with an expiry, an invoker ID, and a channel ID.
+- Post a public plan embed with `Proceed` and `Cancel`. Mention chat cannot send ephemeral messages.
+- Only the invoker can press the buttons. Check the Discord interaction user, not model output.
+- Re-resolve permissions when `Proceed` is pressed. Run only the stored actions.
+- A reply to the plan message from the invoker replaces the plan. Mark the old message as replaced and remove its buttons.
+- The agent package has no executor and no Discord types. It only returns `ProposedCalls`.
+- Pending plans are in memory. A restart drops them.
+- Log tool outcomes with the guild, channel, user, action count, and applied count. Do not log arguments.
+
+---
+
 ## LLM Client
 
 Location: `agent/openrouter.go`
@@ -337,6 +361,8 @@ Location: `agent/openrouter.go`
 - Web search citations are handled by the system prompt as inline Discord markdown links. The client does not rewrite citations.
 - The server tool is only added when `OPENROUTER_WEB_SEARCH` is true. The model decides whether a search is needed.
 - Search limits live in `OPENROUTER_WEB_SEARCH_MAX_RESULTS` and `OPENROUTER_WEB_SEARCH_MAX_USES`.
+- Function tools use the OpenAI-compatible `type: "function"` shape and `tool_choice: "auto"`. `ChatWithTools` returns the assistant message with `ToolCalls` for the adapter to propose.
+- The agent never runs a tool. It returns `ProposedCalls` and lets the Discord adapter apply its own confirmation and permission rules.
 - Retry once on network errors, `429`, and `5xx`.
 - Never log the API key.
 - Return clear errors that include status and a short response body.

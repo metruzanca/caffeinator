@@ -36,6 +36,8 @@ The Discord username, avatar, and description are set in the [Discord Developer 
 
 `OPENROUTER_WEB_SEARCH` controls web search.
 
+`MANAGEMENT_ENABLED` defaults to `false`. When enabled, the bot can propose channel and role changes from chat. The bot needs Manage Channels and Manage Roles, and every change must be confirmed by the user who asked. See [server management](management.md).
+
 Meme memory needs `REDDIT_SESSION`. Without it the bot logs a warning and the
 scheduled scrape is skipped. See [meme memory](memes.md).
 
@@ -95,6 +97,7 @@ scheduled scrape is skipped. See [meme memory](memes.md).
 | `VISION_MAX_IMAGES` | `4` | Maximum images per chat request |
 | `VISION_MAX_IMAGE_MB` | `8` | Maximum image size in MB |
 | `VISION_DETAIL` | `auto` | Image detail: `auto`, `low`, `high`, or `original` |
+| `MANAGEMENT_ENABLED` | `false` | Let chat propose channel and role changes, with confirmation |
 | `MEMES_ENABLED` | `true` | Enable meme memory |
 | `MEMES_CRON` | `0 15 * * 1,3,5` | Meme scrape cron in `MEMES_TIMEZONE` |
 | `MEMES_TIMEZONE` | `UTC` | Timezone for the meme cron |

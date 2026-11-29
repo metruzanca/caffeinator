@@ -29,6 +29,7 @@ Caffeinator is a small AI Discord bot written in Go with [discordgo](https://git
 - **Reminders and events.** Natural language reminders, joinable events, and recurring schedules. [Details](docs/reminders.md)
 - **Memory.** Learns durable facts and stores them as editable markdown. [Details](docs/memory.md)
 - **Meme memory.** Scrapes top programming memes, understands the images, and shares relevant ones in chat. [Details](docs/memes.md)
+- **Server management.** Creates channels and roles after a plan and explicit confirmation. Off by default. [Details](docs/management.md)
 
 ## Small by design
 
@@ -77,6 +78,8 @@ The bot prints an invite link on startup when `STARTUP_MESSAGE=true`.
 
 Required Discord permissions: View Channels, Send Messages, Send Messages in Threads, Read Message History, Attach Files, and Add Reactions. The invite link includes the `bot` and `applications.commands` scopes.
 
+Optional server management needs Manage Channels and Manage Roles, and `MANAGEMENT_ENABLED=true`. The invite link requests them only when management is enabled.
+
 ## Customization
 
 Everything works with defaults. Change only what you need.
@@ -90,6 +93,8 @@ Everything works with defaults. Change only what you need.
 | `IMAGE_MODEL` | `black-forest-labs/flux-3-image-klein` | Image model. |
 
 Feature toggles: `CHAT_ENABLED`, `VISION_ENABLED`, `IMAGE_ENABLED`, `REMINDERS_ENABLED`, `MEMORY_ENABLED`, and `MEMES_ENABLED`.
+
+`MANAGEMENT_ENABLED` defaults to `false`. It enables channel and role plans from chat.
 
 The real Discord username, avatar, and description are set in the Discord Developer Portal. `BOT_NAME` only changes how the bot talks about itself.
 
