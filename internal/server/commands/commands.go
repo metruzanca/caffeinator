@@ -27,15 +27,24 @@ type ChatRequest struct {
 	DisableMemory bool
 }
 
+// Proposal is a server change plan waiting for confirmation.
+type Proposal struct {
+	ID         string
+	Embed      *discordgo.MessageEmbed
+	Components []discordgo.MessageComponent
+}
+
 // ChatReply is a chat response, optionally with a meme to attach.
 type ChatReply struct {
-	Text  string
-	Memes []agent.Meme
+	Text     string
+	Memes    []agent.Meme
+	Proposal *Proposal
 }
 
 // ChatService is the chat pipeline used by slash commands.
 type ChatService interface {
 	Ask(ctx context.Context, req ChatRequest) (ChatReply, error)
+	AttachProposalMessage(proposalID, messageID string)
 }
 
 // MemeService inspects and refreshes meme memory.

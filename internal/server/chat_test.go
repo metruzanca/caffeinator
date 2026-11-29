@@ -56,6 +56,10 @@ func (f *fakeChatSession) ChannelMessageSendComplex(channelID string, data *disc
 	return &discordgo.Message{ID: fmt.Sprintf("sent-%d", len(f.sent))}, nil
 }
 
+func (f *fakeChatSession) ChannelMessageEditComplex(data *discordgo.MessageEdit, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
+	return &discordgo.Message{ID: data.ID}, nil
+}
+
 type learnedCall struct {
 	turns         []agent.Turn
 	subject       agent.User
@@ -64,6 +68,7 @@ type learnedCall struct {
 
 type fakeAgent struct {
 	response string
+	proposed []agent.ToolCall
 	err      error
 	facts    []agent.Fact
 	learnErr error
@@ -86,9 +91,10 @@ func (f *fakeAgent) Ask(ctx context.Context, req agent.Request) (agent.Response,
 		return agent.Response{}, f.err
 	}
 	return agent.Response{
-		Text:  f.response,
-		Usage: agent.Usage{PromptTokens: 10, CompletionTokens: 5},
-		Stats: agent.Stats{Messages: len(req.History) + 1},
+		Text:          f.response,
+		Usage:         agent.Usage{PromptTokens: 10, CompletionTokens: 5},
+		Stats:         agent.Stats{Messages: len(req.History) + 1},
+		ProposedCalls: f.proposed,
 	}, nil
 }
 

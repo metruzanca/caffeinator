@@ -30,6 +30,7 @@ type chatSession interface {
 	ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error)
 	ChannelTyping(channelID string, options ...discordgo.RequestOption) error
 	ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, options ...discordgo.RequestOption) (*discordgo.Message, error)
+	ChannelMessageEditComplex(data *discordgo.MessageEdit, options ...discordgo.RequestOption) (*discordgo.Message, error)
 }
 
 type chatAgent interface {
@@ -52,16 +53,20 @@ type ChatConfig struct {
 	VisionMaxImages      int
 	VisionMaxImageMB     int
 	VisionDetail         string
+	ManagementEnabled    bool
 }
 
 // Chat handles messages that mention the bot or reply to it.
 type Chat struct {
-	session   chatSession
-	agent     chatAgent
-	cfg       ChatConfig
-	memory    *agent.Store
-	reminders *ReminderService
-	limiter   *ratelimit.Limiter
+	session    chatSession
+	agent      chatAgent
+	cfg        ChatConfig
+	memory     *agent.Store
+	reminders  *ReminderService
+	limiter    *ratelimit.Limiter
+	manage     managementSession
+	botSession *discordgo.Session
+	proposals  *proposalStore
 }
 
 func newChat(session chatSession, ai chatAgent, cfg ChatConfig) *Chat {
@@ -96,13 +101,21 @@ func newChat(session chatSession, ai chatAgent, cfg ChatConfig) *Chat {
 		cfg.VisionDetail = "auto"
 	}
 
-	return &Chat{
-		session: session,
-		agent:   ai,
-		cfg:     cfg,
-		memory:  cfg.Memory,
-		limiter: ratelimit.New(cfg.RateLimitCapacity, cfg.RateLimitWindow),
+	chat := &Chat{
+		session:   session,
+		agent:     ai,
+		cfg:       cfg,
+		memory:    cfg.Memory,
+		limiter:   ratelimit.New(cfg.RateLimitCapacity, cfg.RateLimitWindow),
+		proposals: newProposalStore(proposalTTL, proposalMaxEntries),
 	}
+	if manage, ok := session.(managementSession); ok {
+		chat.manage = manage
+	}
+	if botSession, ok := session.(*discordgo.Session); ok {
+		chat.botSession = botSession
+	}
+	return chat
 }
 
 // Handle implements discordgo's MessageCreate handler signature.
@@ -146,10 +159,25 @@ func (c *Chat) handle(m *discordgo.MessageCreate, botID string, serverAdmin bool
 		return
 	}
 
-	go c.respond(m, referenced, mentioned, botID, serverAdmin)
+	if replyToBot && referenced != nil {
+		if proposal, ok := c.proposals.byMessage(referenced.ID); ok && proposal.UserID == m.Author.ID {
+			go c.revise(m, referenced, proposal, mentioned, botID, serverAdmin)
+			return
+		}
+	}
+
+	go c.respond(m, referenced, mentioned, botID, serverAdmin, "")
 }
 
-func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message, mentioned bool, botID string, serverAdmin bool) {
+func (c *Chat) revise(m *discordgo.MessageCreate, referenced *discordgo.Message, proposal *pendingProposal, mentioned bool, botID string, serverAdmin bool) {
+	if _, ok := c.proposals.take(proposal.ID); !ok {
+		return
+	}
+	c.supersedeProposal(proposal)
+	c.respond(m, referenced, mentioned, botID, serverAdmin, proposal.Summary)
+}
+
+func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message, mentioned bool, botID string, serverAdmin bool, revisionSummary string) {
 	prompt := cleanContent(m, botID, mentioned)
 	if prompt == "" && len(m.Attachments) == 0 {
 		c.send(m, "What's up?", nil)
@@ -162,6 +190,7 @@ func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message
 	extractMemory := !c.cfg.PassiveMemory || (serverAdmin && wantsMemoryUpdate(prompt))
 	history := c.gatherContext(m, referenced, c.cfg.ContextMessages)
 	turns := toAgentTurns(history)
+	management := c.managementRequestFor(m.GuildID, m.Author.ID, botID, m.Member)
 	req := agent.Request{
 		ID:          m.ID,
 		Self:        agent.User{ID: botID},
@@ -173,6 +202,13 @@ func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message
 		Mentions:    requestMentions(m, referenced, prompt, botID),
 		Images:      c.visionImages(m, referenced),
 		UseMemory:   true,
+	}
+	if management != nil {
+		req.Tools = management.Tools
+		req.ToolContext = management.ContextText
+		if revisionSummary != "" {
+			req.ToolContext += "\n- The user is revising a previous pending plan:\n" + revisionSummary
+		}
 	}
 
 	log.Info("chat request",
@@ -197,6 +233,15 @@ func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message
 	}
 
 	logResponse(m, started, response)
+
+	if len(response.ProposedCalls) > 0 {
+		if management == nil {
+			c.send(m, "I can't make server changes right now.", nil)
+			return
+		}
+		c.sendProposal(m, management, m.Author, response.Text, response.ProposedCalls)
+		return
+	}
 
 	if extractMemory && c.memory != nil {
 		learningTurns := append(append([]agent.Turn{}, turns...), agent.Turn{
@@ -246,6 +291,7 @@ func (c *Chat) Ask(ctx context.Context, req commands.ChatRequest) (commands.Chat
 
 	history := c.gatherContext(message, nil, historyLength)
 	turns := toAgentTurns(history)
+	management := c.managementRequestFor(req.GuildID, req.UserID, req.BotID, nil)
 	areq := agent.Request{
 		Self:      agent.User{ID: req.BotID},
 		User:      author,
@@ -254,6 +300,10 @@ func (c *Chat) Ask(ctx context.Context, req commands.ChatRequest) (commands.Chat
 		History:   turns,
 		Mentions:  requestMentions(nil, nil, text, req.BotID),
 		UseMemory: !req.DisableMemory,
+	}
+	if management != nil {
+		areq.Tools = management.Tools
+		areq.ToolContext = management.ContextText
 	}
 
 	started := time.Now()
@@ -271,6 +321,18 @@ func (c *Chat) Ask(ctx context.Context, req commands.ChatRequest) (commands.Chat
 		"completion_tokens", response.Usage.CompletionTokens,
 	)
 
+	if len(response.ProposedCalls) > 0 {
+		if management == nil {
+			return commands.ChatReply{Text: "I can't make server changes right now."}, nil
+		}
+		proposal, err := c.createProposal(req.GuildID, req.ChannelID, req.UserID, req.DisplayName, management, response.Text, response.ProposedCalls)
+		if err != nil {
+			log.Warn("cannot prepare management proposal", "err", err, "guild", req.GuildID, "user", req.UserID)
+			return commands.ChatReply{Text: "I couldn't prepare that change: " + err.Error()}, nil
+		}
+		return commands.ChatReply{Proposal: proposal}, nil
+	}
+
 	if !req.DisableMemory && c.memory != nil {
 		learningTurns := append(append([]agent.Turn{}, turns...), agent.Turn{
 			Author:    author,
@@ -281,6 +343,14 @@ func (c *Chat) Ask(ctx context.Context, req commands.ChatRequest) (commands.Chat
 	}
 
 	return commands.ChatReply{Text: response.Text, Memes: response.Memes}, nil
+}
+
+// AttachProposalMessage records the message that carries a proposal's buttons.
+func (c *Chat) AttachProposalMessage(proposalID, messageID string) {
+	if c == nil || c.proposals == nil {
+		return
+	}
+	c.proposals.attachMessage(proposalID, messageID)
 }
 
 func (c *Chat) learn(turns []agent.Turn, user agent.User, includeServer bool) {
@@ -312,6 +382,7 @@ func logResponse(m *discordgo.MessageCreate, started time.Time, response agent.R
 		"memory_subjects", response.Stats.MemorySubjects,
 		"meme_candidates", response.Stats.MemeCandidates,
 		"memes_used", len(response.Memes),
+		"tool_calls", response.Stats.ToolCalls,
 		"prompt_tokens", response.Usage.PromptTokens,
 		"completion_tokens", response.Usage.CompletionTokens,
 		"web_search_requests", response.Usage.ServerToolUseDetails.WebSearchRequests,

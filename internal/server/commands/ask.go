@@ -134,6 +134,10 @@ func botID(s *discordgo.Session) string {
 }
 
 func sendInteractionContent(h *CommandHandler, s *discordgo.Session, i *discordgo.InteractionCreate, reply ChatReply) error {
+	if reply.Proposal != nil {
+		return sendInteractionProposal(h, s, i, reply.Proposal)
+	}
+
 	chunks := splitResponse(reply.Text, 2000, 3)
 
 	var file *discordgo.File
@@ -193,6 +197,31 @@ func sendInteractionContent(h *CommandHandler, s *discordgo.Session, i *discordg
 		}
 	}
 	return nil
+}
+
+func sendInteractionProposal(h *CommandHandler, s *discordgo.Session, i *discordgo.InteractionCreate, proposal *Proposal) error {
+	// Send the plan as a normal channel message so it can be edited later,
+	// and so replying to it works. Interaction responses cannot be edited
+	// with the regular message endpoint.
+	sent, err := s.ChannelMessageSendComplex(i.ChannelID, &discordgo.MessageSend{
+		Content:         "Review the proposed changes below.",
+		Embeds:          []*discordgo.MessageEmbed{proposal.Embed},
+		Components:      proposal.Components,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	})
+	if err != nil {
+		return err
+	}
+	if sent != nil && h.Chat != nil {
+		h.Chat.AttachProposalMessage(proposal.ID, sent.ID)
+	}
+
+	note := "I posted a plan below. Review it and press Proceed or Cancel."
+	_, err = s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
+		Content:         &note,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	})
+	return err
 }
 
 func editInteractionError(s *discordgo.Session, i *discordgo.InteractionCreate, message string) {
