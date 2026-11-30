@@ -595,3 +595,14 @@ func TestSplitMessage(t *testing.T) {
 		}
 	})
 }
+
+func TestNameForPerson(t *testing.T) {
+	user := &discordgo.User{ID: "42", Username: "metruzanca", GlobalName: "Metru"}
+
+	require.Equal(t, "Sam", nameForPerson(&discordgo.Member{Nick: "Sam"}, user))
+	require.Equal(t, "Metru", nameForPerson(&discordgo.Member{Nick: "  "}, user))
+	require.Equal(t, "Metru", nameForPerson(nil, user))
+	require.Equal(t, "metruzanca", nameForPerson(nil, &discordgo.User{ID: "42", Username: "metruzanca"}))
+	require.Equal(t, "42", nameForPerson(nil, &discordgo.User{ID: "42"}))
+	require.Equal(t, "unknown", nameForPerson(nil, nil))
+}

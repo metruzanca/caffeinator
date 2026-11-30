@@ -84,6 +84,11 @@ var AskCmd = &Command{
 		if user != nil {
 			userID = user.ID
 			displayName = user.DisplayName()
+			if i.Member != nil {
+				if nick := strings.TrimSpace(i.Member.Nick); nick != "" {
+					displayName = nick
+				}
+			}
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

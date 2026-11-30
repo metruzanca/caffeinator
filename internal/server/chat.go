@@ -210,7 +210,7 @@ func (c *Chat) respond(m *discordgo.MessageCreate, referenced *discordgo.Message
 	req := agent.Request{
 		ID:          m.ID,
 		Self:        agent.User{ID: botID},
-		User:        toAgentUser(m.Author),
+		User:        toAgentUser(m.Author, m.Member),
 		Prompt:      prompt,
 		Timestamp:   m.Timestamp,
 		History:     turns,
@@ -523,13 +523,13 @@ func reverseMessages(messages []*discordgo.Message) []*discordgo.Message {
 	return reversed
 }
 
-func toAgentUser(user *discordgo.User) agent.User {
+func toAgentUser(user *discordgo.User, member *discordgo.Member) agent.User {
 	if user == nil {
 		return agent.User{Name: "unknown"}
 	}
 	return agent.User{
 		ID:   user.ID,
-		Name: displayName(user),
+		Name: nameForPerson(member, user),
 		Bot:  user.Bot,
 	}
 }
@@ -540,7 +540,7 @@ func toAgentTurn(message *discordgo.Message) agent.Turn {
 	}
 	return agent.Turn{
 		ID:          message.ID,
-		Author:      toAgentUser(message.Author),
+		Author:      toAgentUser(message.Author, message.Member),
 		Content:     message.Content,
 		Timestamp:   message.Timestamp,
 		Attachments: toAgentAttachments(message.Attachments),
@@ -583,7 +583,7 @@ func requestMentions(m *discordgo.MessageCreate, referenced *discordgo.Message, 
 			return
 		}
 		seen[user.ID] = true
-		users = append(users, toAgentUser(user))
+		users = append(users, toAgentUser(user, nil))
 	}
 
 	if m != nil {
@@ -604,6 +604,17 @@ func requestMentions(m *discordgo.MessageCreate, referenced *discordgo.Message, 
 	}
 
 	return users
+}
+
+// nameForPerson prefers the server nickname Discord sends with a message, then
+// the global display name, then the user ID.
+func nameForPerson(member *discordgo.Member, user *discordgo.User) string {
+	if member != nil {
+		if nick := strings.TrimSpace(member.Nick); nick != "" {
+			return nick
+		}
+	}
+	return displayName(user)
 }
 
 func displayName(user *discordgo.User) string {
