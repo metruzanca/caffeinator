@@ -15,7 +15,8 @@ Chat needs `OPENROUTER_API_KEY`. The bot refuses to start without it.
 - Bot messages are sent as `assistant` turns. Everything else is a `user` turn with the author name prefixed.
 - Context messages include UTC RFC3339 timestamps.
 - The prompt marks earlier messages as reference only. The final user message is the request, and older context may be unrelated.
-- The default system prompt tells the bot to reply like a peer, keep sentences simple, avoid em dashes, and stay under 280 characters unless asked for more. Override it with `CHAT_SYSTEM_PROMPT`.
+- The default system prompt tells the bot to reply like a peer, keep sentences simple, avoid em dashes, accept a human name like "Sam", refuse titles like "my lord" with a dry joke, and stay under 280 characters unless asked for more. Override it with `CHAT_SYSTEM_PROMPT`.
+- The bot sees a person's server nickname when Discord includes it, then their global display name. Messages fetched from the API only carry the global name.
 
 ## Web search
 
